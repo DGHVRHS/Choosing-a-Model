@@ -1,7 +1,6 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
-import plotly.graph_objects as go
 
 st.set_page_config(page_title="Statistics Lab: Linear vs. Exponential Models", layout="wide")
 
@@ -69,51 +68,64 @@ if "exp_df" not in st.session_state:
     st.session_state.exp_df = pd.DataFrame({"x": [None] * p["blank_rows"], "y": [None] * p["blank_rows"]})
 
 
-def build_scatter_figure(x, y, x_smooth, y_smooth, x_label, y_label, title, eq_label, line_color="#ef4444"):
-    fig = go.Figure()
-    fig.add_trace(go.Scatter(
-        x=x,
-        y=y,
-        mode="markers",
-        name="Collected Data",
-        marker=dict(size=11, color="#2563eb", line=dict(width=1.5, color="white"))
-    ))
-    fig.add_trace(go.Scatter(
-        x=x_smooth,
-        y=y_smooth,
-        mode="lines",
-        name=eq_label,
-        line=dict(color=line_color, width=3)
-    ))
-    fig.update_layout(
-        title=title,
-        xaxis_title=x_label,
-        yaxis_title=y_label,
-        template="plotly_white",
-        height=430,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
-    )
-    return fig
+def render_scatter_with_fit(x, y, x_smooth, y_smooth, x_label, y_label, title, line_color="#ef4444"):
+    pts_df = pd.DataFrame({"x": x, "y": y})
+    line_df = pd.DataFrame({"x": x_smooth, "y": y_smooth})
+    spec = {
+        "title": title,
+        "height": 380,
+        "layer": [
+            {
+                "data": {"values": pts_df.to_dict(orient="records")},
+                "mark": {"type": "circle", "size": 95, "color": "#2563eb", "opacity": 0.9},
+                "encoding": {
+                    "x": {"field": "x", "type": "quantitative", "title": x_label, "scale": {"zero": False}},
+                    "y": {"field": "y", "type": "quantitative", "title": y_label, "scale": {"zero": False}},
+                    "tooltip": [
+                        {"field": "x", "type": "quantitative", "title": x_label},
+                        {"field": "y", "type": "quantitative", "title": y_label}
+                    ]
+                }
+            },
+            {
+                "data": {"values": line_df.to_dict(orient="records")},
+                "mark": {"type": "line", "color": line_color, "strokeWidth": 3},
+                "encoding": {
+                    "x": {"field": "x", "type": "quantitative"},
+                    "y": {"field": "y", "type": "quantitative"}
+                }
+            }
+        ]
+    }
+    st.vega_lite_chart(spec, use_container_width=True)
 
 
-def build_residual_figure(x, residuals, x_label, title):
-    fig = go.Figure()
-    fig.add_hline(y=0, line_dash="dash", line_color="#6b7280")
-    fig.add_trace(go.Scatter(
-        x=x,
-        y=residuals,
-        mode="markers",
-        name="Residuals (y - ŷ)",
-        marker=dict(size=10, color="#7c3aed")
-    ))
-    fig.update_layout(
-        title=title,
-        xaxis_title=x_label,
-        yaxis_title="Residual (Actual - Predicted)",
-        template="plotly_white",
-        height=280
-    )
-    return fig
+def render_residual_plot(x, residuals, x_label, title):
+    res_df = pd.DataFrame({"x": x, "res": residuals, "zero": [0.0] * len(x)})
+    spec = {
+        "title": title,
+        "height": 250,
+        "layer": [
+            {
+                "data": {"values": res_df.to_dict(orient="records")},
+                "mark": {"type": "rule", "color": "#6b7280", "strokeDash": [5, 5], "strokeWidth": 2},
+                "encoding": {"y": {"field": "zero", "type": "quantitative"}}
+            },
+            {
+                "data": {"values": res_df.to_dict(orient="records")},
+                "mark": {"type": "circle", "size": 85, "color": "#7c3aed"},
+                "encoding": {
+                    "x": {"field": "x", "type": "quantitative", "title": x_label, "scale": {"zero": False}},
+                    "y": {"field": "res", "type": "quantitative", "title": "Residual (y - ŷ)"},
+                    "tooltip": [
+                        {"field": "x", "type": "quantitative", "title": x_label},
+                        {"field": "res", "type": "quantitative", "title": "Residual", "format": ".3f"}
+                    ]
+                }
+            }
+        ]
+    }
+    st.vega_lite_chart(spec, use_container_width=True)
 
 
 # --- HEADER ---
@@ -203,7 +215,6 @@ with tab_linear:
         )
         st.session_state.lin_df = edited_lin
 
-    # Clean numeric pairs
     clean_lin = edited_lin.dropna(subset=["x", "y"]).copy()
     clean_lin["x"] = pd.to_numeric(clean_lin["x"], errors="coerce")
     clean_lin["y"] = pd.to_numeric(clean_lin["y"], errors="coerce")
@@ -237,20 +248,15 @@ with tab_linear:
 
             x_line = np.linspace(x_arr.min(), x_arr.max(), 100)
             y_line = intercept + slope * x_line
-            fig_lin = build_scatter_figure(
+            render_scatter_with_fit(
                 x_arr, y_arr, x_line, y_line,
                 lin_x_label, lin_y_label,
                 f"Scatterplot & Linear Fit: {lin_y_label} vs. {lin_x_label}",
-                eq_str,
                 line_color="#ef4444"
             )
-            st.plotly_chart(fig_lin, use_container_width=True)
 
             with st.expander("🔍 Residual Plot & Prediction Calculator", expanded=True):
-                st.plotly_chart(
-                    build_residual_figure(x_arr, residuals, lin_x_label, "Linear Model Residual Plot"),
-                    use_container_width=True
-                )
+                render_residual_plot(x_arr, residuals, lin_x_label, "Linear Model Residual Plot")
                 pred_c1, pred_c2 = st.columns([1, 1.5])
                 with pred_c1:
                     test_x = st.number_input(
@@ -341,15 +347,12 @@ with tab_exp:
             y_arr = clean_exp["y"].to_numpy(dtype=float)
             ln_y = np.log(y_arr)
 
-            # Fit ln(y) = ln(a) + x * ln(b)
             ln_b, ln_a = np.polyfit(x_arr, ln_y, 1)
             a_exp = float(np.exp(ln_a))
             b_exp = float(np.exp(ln_b))
 
-            # Correlation r of the linearized (x, ln(y)) relationship and raw (x, y)
             r_linearized = float(np.corrcoef(x_arr, ln_y)[0, 1])
             r_raw = float(np.corrcoef(x_arr, y_arr)[0, 1])
-            r2_exp = r_linearized ** 2
 
             y_pred_exp = a_exp * (b_exp ** x_arr)
             residuals_exp = y_arr - y_pred_exp
@@ -364,33 +367,25 @@ with tab_exp:
 
             x_curve = np.linspace(x_arr.min(), x_arr.max(), 120)
             y_curve = a_exp * (b_exp ** x_curve)
-            fig_exp = build_scatter_figure(
+            render_scatter_with_fit(
                 x_arr, y_arr, x_curve, y_curve,
                 exp_x_label, exp_y_label,
                 f"Scatterplot & Exponential Curve: {exp_y_label} vs. {exp_x_label}",
-                eq_exp_str,
                 line_color="#10b981"
             )
-            st.plotly_chart(fig_exp, use_container_width=True)
 
             with st.expander("🔍 Residual Plot, Linearized Log View & Prediction Calculator", expanded=True):
                 r_col1, r_col2 = st.columns(2)
                 with r_col1:
-                    st.plotly_chart(
-                        build_residual_figure(x_arr, residuals_exp, exp_x_label, "Exponential Model Residual Plot"),
-                        use_container_width=True
-                    )
+                    render_residual_plot(x_arr, residuals_exp, exp_x_label, "Exponential Model Residual Plot")
                 with r_col2:
                     ln_line = ln_a + ln_b * x_curve
-                    fig_log = build_scatter_figure(
+                    render_scatter_with_fit(
                         x_arr, ln_y, x_curve, ln_line,
                         exp_x_label, f"ln({exp_y_label})",
                         "Linearized View: x vs. ln(y)",
-                        f"ln(ŷ) = {ln_a:.3f} + {ln_b:.3f}x",
                         line_color="#f59e0b"
                     )
-                    fig_log.update_layout(height=280)
-                    st.plotly_chart(fig_log, use_container_width=True)
 
                 epred_c1, epred_c2 = st.columns([1, 1.5])
                 with epred_c1:
